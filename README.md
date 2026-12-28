@@ -1,4 +1,4 @@
 # cluster-infrastructure
 <p align="center">
-  <img width="500" height="512" alt="portfolio-cluster-architecture-HD" src="https://github.com/user-attachments/assets/48aba0f7-94bd-4692-a43e-46b437611597" />
+  <img width="500" height="512" alt="portfolio-cluster-architecture-HD-transparent" src="https://github.com/user-attachments/assets/4af5dcc7-285d-445e-87b3-f01543db802d" />
 </p>
