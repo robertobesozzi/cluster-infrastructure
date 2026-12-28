@@ -1,0 +1,25 @@
+name: Deploy RabbitMQ Cluster Operator
+
+on:
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest      
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4      
+          
+      - name: Deploy with Kubectl
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+
+          script: |
+            set -e
+
+            echo "Create RabbitMQ Cluster Operator..."
+            sudo kubectl apply -f https://github.com/rabbitmq/cluster-operator/releases/latest/download/cluster-operator.yml

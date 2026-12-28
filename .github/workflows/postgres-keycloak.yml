@@ -1,0 +1,51 @@
+name: Deploy PostgreSQL for Keycloak
+
+on:
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest      
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Copy Helm chart to VPS
+        uses: appleboy/scp-action@v1
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          source: "postgres-keycloak"
+          target: "/tmp/postgres-keycloak-deploy"
+          
+      - name: Deploy with Helm
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+
+          script: |
+            set -e
+
+            sudo kubectl create secret generic postgres-keycloak-secret \
+            --namespace keycloak-system \
+            --from-literal=postgres-password="${{ secrets.POSTGRES_KEYCLOAK_ADMIN_PASSWORD }}" \
+            --from-literal=keycloak-password="${{ secrets.KEYCLOAK_DB_PASSWORD }}" \
+            --dry-run=client -o yaml | sudo kubectl apply -f -
+
+            echo "Add Postgres Helm repository..."
+            helm repo add bitnami https://charts.bitnami.com/bitnami
+            helm repo update
+
+            echo "Deploy Postgres for Keycloak..."
+            helm upgrade --install postgres bitnami/postgresql \
+            --namespace keycloak-system \
+            -f /tmp/postgres-keycloak-deploy/postgres-keycloak/values.yaml \
+            --wait \
+            --timeout 20m
+
+            echo "Verify deployment..."
+            sudo kubectl get all -n keycloak-system

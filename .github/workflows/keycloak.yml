@@ -1,0 +1,65 @@
+name: Deploy Keycloak
+
+on:
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest      
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Copy Helm chart to VPS
+        uses: appleboy/scp-action@v1
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          source: "keycloak"
+          target: "/tmp/keycloak-deploy"
+          
+      - name: Deploy with Helm
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+
+          script: |
+            set -e
+
+            echo "Create secret for Keycloak Admin..."
+            sudo kubectl create secret generic keycloak-admin-secret \
+            --namespace keycloak-system \
+            --from-literal=username="${{ secrets.KEYCLOAK_ADMIN_USER }}" \
+            --from-literal=password="${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}" \
+            --dry-run=client \
+            -o yaml | sudo kubectl apply -f -
+
+            echo "Create secret for Keycloak DB..."
+            sudo kubectl create secret generic keycloak-db-secret \
+            --namespace keycloak-system \
+            --from-literal=username="${{ secrets.KEYCLOAK_DB_USER }}" \
+            --from-literal=password="${{ secrets.KEYCLOAK_DB_PASSWORD }}" \
+            --dry-run=client \
+            -o yaml | sudo kubectl apply -f -
+
+            helm upgrade --install keycloak \
+            oci://ghcr.io/codecentric/helm-charts/keycloakx \
+            --version 7.2.3 \
+            --namespace keycloak-system \
+            --values /tmp/keycloak-deploy/keycloak/values.yaml \
+            --wait \
+            --timeout 10m
+
+            echo "Apply Keycloak HTTPRoute..."
+            sudo kubectl apply -f /tmp/keycloak-deploy/keycloak/http-route.yaml
+            sudo kubectl wait --namespace keycloak-system --timeout=120s \
+            --for='jsonpath={.status.parents[?(@.parentRef.name=="public-gateway")].conditions[?(@.type=="Accepted")].status}=True' \
+            httproute/keycloak
+            sudo kubectl wait --namespace keycloak-system --timeout=120s \
+            --for='jsonpath={.status.parents[?(@.parentRef.name=="public-gateway")].conditions[?(@.type=="ResolvedRefs")].status}=True' \
+            httproute/keycloak
+            sudo kubectl delete ingressroute.traefik.io/keycloak --namespace keycloak-system --ignore-not-found

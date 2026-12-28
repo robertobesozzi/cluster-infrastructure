@@ -1,0 +1,32 @@
+replicaCount: 1
+
+existingSecret: pgadmin-secret
+secretKeys:
+  pgadminPasswordKey: password
+
+env:
+  email: admin@example.com
+
+persistentVolume:
+  enabled: true
+  size: 1Gi
+  accessModes:
+    - ReadWriteOnce
+
+service:
+  type: ClusterIP
+  port: 80
+
+ingress:
+  enabled: false
+
+httpRoute:
+  enabled: false
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    cpu: 500m
+    memory: 512Mi

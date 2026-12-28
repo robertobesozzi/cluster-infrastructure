@@ -1,0 +1,60 @@
+replicas: 1
+
+image:
+  repository: quay.io/keycloak/keycloak
+  tag: "26.8.2-3"
+  pullPolicy: IfNotPresent
+
+podSecurityContext:
+  fsGroup: 0
+
+securityContext:
+  runAsUser: 1000
+  runAsGroup: 0
+  runAsNonRoot: true
+  allowPrivilegeEscalation: false
+
+command:
+  - /opt/keycloak/bin/kc.sh
+
+args:
+  - start
+
+extraEnv: |
+  - name: KC_BOOTSTRAP_ADMIN_USERNAME
+    valueFrom:
+      secretKeyRef:
+        name: keycloak-admin-secret
+        key: username
+  - name: KC_BOOTSTRAP_ADMIN_PASSWORD
+    valueFrom:
+      secretKeyRef:
+        name: keycloak-admin-secret
+        key: password
+  - name: KC_DB
+    value: postgres
+  - name: KC_DB_URL
+    value: jdbc:postgresql://postgres-postgresql.keycloak-system.svc.cluster.local:5432/keycloak
+  - name: KC_DB_USERNAME
+    valueFrom:
+      secretKeyRef:
+        name: keycloak-db-secret
+        key: username
+  - name: KC_DB_PASSWORD
+    valueFrom:
+      secretKeyRef:
+        name: keycloak-db-secret
+        key: password
+  - name: KC_HOSTNAME
+    value: https://auth.example.com
+
+proxy:
+  enabled: true
+  mode: xforwarded
+
+http:
+  relativePath: /
+
+service:
+  type: ClusterIP
+  httpPort: 80

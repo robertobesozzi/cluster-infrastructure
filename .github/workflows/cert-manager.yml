@@ -1,0 +1,72 @@
+name: Deploy cert-manager
+
+on:
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Copy Helm chart to VPS
+        uses: appleboy/scp-action@v1
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          source: "cert-manager"
+          target: "/tmp/cert-manager-deploy"
+
+      - name: Deploy with Helm
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+
+          script: |
+            set -e
+            
+            echo "set env variables..."
+            export CERT_EMAIL="${{ secrets.CERT_EMAIL }}"
+            if [ -n "$CERT_EMAIL" ]; then
+            echo "CERT_EMAIL is set"
+            else
+            echo "CERT_EMAIL is empty"
+            fi
+            
+            echo "Add Jetstack Helm repository..."
+            helm repo add jetstack https://charts.jetstack.io
+            helm repo update
+
+            echo "Deploy cert-manager..."
+            helm upgrade --install cert-manager jetstack/cert-manager \
+            --namespace cert-manager \
+            --create-namespace \
+            --values /tmp/cert-manager-deploy/cert-manager/values.yaml \
+            --wait \
+            --timeout 5m
+
+            echo "Create Cloudflare API token secret..."      
+            sudo kubectl create secret generic cloudflare-api-token \
+            --namespace cert-manager \
+            --from-literal=api-token="${{ secrets.CLOUDFLARE_API_TOKEN }}" \
+            --dry-run=client \
+            -o yaml | sudo kubectl apply -f -
+
+            echo "Deploy ClusterIssuer..."
+            sudo kubectl apply -f /tmp/cert-manager-deploy/cert-manager/cluster-issuer.yaml
+            sudo kubectl patch clusterissuer letsencrypt-prod --type=merge \
+            -p "{\"spec\":{\"acme\":{\"email\":\"${CERT_EMAIL}\"}}}"
+
+            echo "Deploy wildcard certificate..."
+            sudo kubectl apply -f /tmp/cert-manager-deploy/cert-manager/certificate.yaml
+            
+
+            echo "Verify cert-manager..."
+            sudo kubectl get pods -n cert-manager
+            sudo kubectl get clusterissuer
+            sudo kubectl get certificate -A

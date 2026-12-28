@@ -1,0 +1,58 @@
+architecture: standalone
+
+auth:
+  enablePostgresUser: true
+
+  username: keycloak
+  database: keycloak
+
+  existingSecret: postgres-keycloak-secret
+  secretKeys:
+    adminPasswordKey: postgres-password
+    userPasswordKey: keycloak-password
+
+primary:
+  # Temporary recovery timing test. Remove after comparing startup logs.
+  extendedConfiguration: |
+    checkpoint_timeout = 60s
+    log_checkpoints = on
+
+  resources:
+    requests:
+      cpu: 250m
+      memory: 256Mi
+    limits:
+      cpu: "1"
+      memory: 512Mi
+
+  terminationGracePeriodSeconds: 120
+
+  persistence:
+    enabled: true
+    accessModes:
+      - ReadWriteOnce
+    size: 2Gi
+
+  startupProbe:
+    enabled: true
+    initialDelaySeconds: 10
+    periodSeconds: 15
+    timeoutSeconds: 5
+    failureThreshold: 60
+    successThreshold: 1
+
+  livenessProbe:
+    enabled: true
+    initialDelaySeconds: 30
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 6
+    successThreshold: 1
+
+  readinessProbe:
+    enabled: true
+    initialDelaySeconds: 5
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 6
+    successThreshold: 1

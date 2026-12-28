@@ -1,0 +1,95 @@
+name: Deploy Traefik
+
+on:
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest      
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Copy Helm chart to VPS
+        uses: appleboy/scp-action@v1
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          source: "traefik"
+          target: "/tmp/traefik-deploy"
+
+      - name: Deploy with Helm
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+
+          script: |
+            set -e
+            TRAEFIK_CHART_VERSION=43.0.0
+
+            echo "Install Gateway API CRDs..."
+            sudo kubectl apply --server-side --force-conflicts \
+            -f https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.7.0/standard-install.yaml
+            sudo kubectl wait --for=condition=Established --timeout=120s \
+            crd/gatewayclasses.gateway.networking.k8s.io \
+            crd/gateways.gateway.networking.k8s.io \
+            crd/httproutes.gateway.networking.k8s.io
+
+            echo "Add Traefik Helm repository..."
+            helm repo add traefik https://traefik.github.io/charts
+            helm repo update
+
+            echo "Install or update Traefik CRDs..."
+            TRAEFIK_CRDS="$(helm show crds traefik/traefik --version "$TRAEFIK_CHART_VERSION")"
+            printf '%s\n' "$TRAEFIK_CRDS" | sudo kubectl apply --server-side --force-conflicts -f -
+
+            echo "Deploy Traefik..."
+            helm upgrade --install traefik traefik/traefik \
+            --version "$TRAEFIK_CHART_VERSION" \
+            --namespace traefik-system \
+            --create-namespace \
+            --values /tmp/traefik-deploy/traefik/values.yaml \
+            --wait \
+            --timeout 5m
+
+            echo "Apply Gateway resources..."
+            sudo kubectl label namespace traefik-system gateway-access=public --overwrite
+            sudo kubectl apply -f /tmp/traefik-deploy/traefik/gateway.yaml
+
+            echo "Apply Dashboard Secret resources..."
+            DASHBOARD_USERS="$(htpasswd -nbB \
+            "${{ secrets.TRAEFIK_DASHBOARD_USERNAME }}" \
+            "${{ secrets.TRAEFIK_DASHBOARD_PASSWORD }}")"
+            
+            sudo kubectl create secret generic traefik-dashboard-auth-secret \
+            --namespace traefik-system \
+            --from-literal=users="$DASHBOARD_USERS" \
+            --dry-run=client \
+            -o yaml | sudo kubectl apply -f -
+
+            echo "Apply Middleware resources..."
+            sudo kubectl apply -f /tmp/traefik-deploy/traefik/middlewares/
+
+            echo "Verify deployment..."
+            sudo kubectl wait --for=condition=Accepted --timeout=120s gatewayclass/traefik
+            sudo kubectl wait --namespace traefik-system --for=condition=Programmed --timeout=120s gateway/public-gateway
+            sudo kubectl wait --namespace traefik-system \
+            --for='jsonpath={.status.listeners[?(@.name=="https")].conditions[?(@.type=="ResolvedRefs")].status}=True' \
+            --timeout=120s gateway/public-gateway
+
+            echo "Apply Dashboard HTTPRoute..."
+            sudo kubectl apply -f /tmp/traefik-deploy/traefik/dashboard-http-route.yaml
+            sudo kubectl wait --namespace traefik-system --timeout=120s \
+            --for='jsonpath={.status.parents[?(@.parentRef.name=="public-gateway")].conditions[?(@.type=="Accepted")].status}=True' \
+            httproute/traefik-dashboard
+            sudo kubectl wait --namespace traefik-system --timeout=120s \
+            --for='jsonpath={.status.parents[?(@.parentRef.name=="public-gateway")].conditions[?(@.type=="ResolvedRefs")].status}=True' \
+            httproute/traefik-dashboard
+            sudo kubectl delete ingressroute.traefik.io/traefik-dashboard --namespace traefik-system --ignore-not-found
+
+            sudo kubectl describe gateway public-gateway --namespace traefik-system
+            sudo kubectl get all -n traefik-system

@@ -1,0 +1,58 @@
+providers:
+  kubernetesGateway:
+    enabled: true
+    crossProviderNamespaces:
+      - traefik-system
+
+  # This enabled if you may still use Traefik CRDs
+  kubernetesCRD:
+    enabled: true
+
+  # Disable classic Kubernetes Ingress
+  kubernetesIngress:
+    enabled: false
+
+service:
+  spec:
+    type: LoadBalancer
+
+gateway:
+  enabled: false
+
+gatewayClass:
+  enabled: true
+  name: traefik
+
+ports:
+  web:
+    port: 8000
+    exposedPort: 80
+    expose:
+      default: true
+
+  websecure:
+    port: 8443
+    exposedPort: 443
+    expose:
+      default: true
+
+  postgres:
+    port: 5432
+    exposedPort: 5432
+    protocol: TCP
+    expose:
+      default: true
+
+log:
+  level: INFO
+
+accessLog:
+  enabled: true
+
+api:
+  dashboard: true
+  insecure: false
+
+ingressRoute:
+  dashboard:
+    enabled: false

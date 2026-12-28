@@ -1,0 +1,59 @@
+name: Deploy PgAdmin
+
+on:
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest      
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Copy Helm chart to VPS
+        uses: appleboy/scp-action@v1
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          source: "pgadmin"
+          target: "/tmp/pgadmin-deploy"
+          
+      - name: Deploy with Helm
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+
+          script: |
+            set -e
+
+            echo "Add Helm repository for PgAdmin..."
+            helm repo add runix https://helm.runix.net --force-update
+            helm repo update
+
+            echo "Create secret for PgAdmin namespace..."
+            sudo kubectl create secret generic pgadmin-secret \
+            --namespace pgadmin-system \
+            --from-literal=password="${{ secrets.PGADMIN_PASSWORD }}" \
+            --dry-run=client \
+            -o yaml | sudo kubectl apply -f -
+
+            helm upgrade --install pgadmin runix/pgadmin4 \
+            --namespace pgadmin-system \
+            --values /tmp/pgadmin-deploy/pgadmin/values.yaml \
+            --set-string env.email="${{ secrets.PGADMIN_ADMIN_EMAIL }}" \
+            --wait \
+            --timeout 5m
+
+            echo "Apply PgAdmin HTTPRoute..."
+            sudo kubectl apply -f /tmp/pgadmin-deploy/pgadmin/http-route.yaml
+            sudo kubectl wait --namespace pgadmin-system --timeout=120s \
+            --for='jsonpath={.status.parents[?(@.parentRef.name=="public-gateway")].conditions[?(@.type=="Accepted")].status}=True' \
+            httproute/pgadmin
+            sudo kubectl wait --namespace pgadmin-system --timeout=120s \
+            --for='jsonpath={.status.parents[?(@.parentRef.name=="public-gateway")].conditions[?(@.type=="ResolvedRefs")].status}=True' \
+            httproute/pgadmin
+            sudo kubectl delete ingressroute.traefik.io/pgadmin --namespace pgadmin-system --ignore-not-found
