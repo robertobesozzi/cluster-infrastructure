@@ -1,2 +1,2 @@
 # cluster-infrastructure
-Self-hosted Kubernetes infrastructure powered by K3s, designed to deploy and host personal projects, technical experiments, and proofs of concept, leveraging cloud-native technologies, automated CI/CD pipelines, and secure networking.
+<img width="833" height="905" alt="portfolio-cluster-architecture drawio copy drawio" src="https://github.com/user-attachments/assets/c4602847-2b58-42b1-b948-b3be76daf098" />
